@@ -540,7 +540,7 @@
   // ---------------------------------------------------------------------------
   // App version — bump this on every code change so it's visible in the header
   // (top-right, above the date). Lets you confirm which build is live on GitHub Pages.
-  const APP_VERSION = 'v5.0-rc1';
+  const APP_VERSION = 'v5.0-rc2';
 
   const CFG_KEY = 'charging-log-cfg-v1';
   const CACHE_KEY = 'charging-log-cache-v1'; // offline fallback copy
@@ -592,6 +592,73 @@
     total = ((total % 1440) + 1440) % 1440;                // перенос через полночь
     const eh = Math.floor(total/60), em = total%60;
     return String(eh).padStart(2,'0')+':'+String(em).padStart(2,'0');
+  }
+
+  // --- v5.0: прогноз «по деньгам» (обучение на истории) ---
+  // Время = сколько залить ÷ как быстро. Обе величины берутся из РЕАЛЬНЫХ зарядок того же тока,
+  // а не из констант (напряжение/фазы/КПД/usable), которые у формулы predictEnd систематически
+  // дают ранний конец (на 7A: −10…−40 мин).
+  // Внутри считаем в kWh и кВт: это то же «₪ ÷ ₪/ч» (цена сокращается), но устойчиво к смене тарифа.
+  // Учимся только на зарядках СТРОГО РАНЬШЕ прогнозируемой — так прогноз у старой записи
+  // показывает, каким он был бы в тот вечер (честная проверка, запись не подгоняет сама себя).
+  const MODEL_WINDOW = 6;   // последние N подходящих зарядок: КПД зимой хуже (обогрев батареи) — окно следует сезону
+  const MODEL_MIN    = 2;   // меньше замеров для этого тока → прогноза по деньгам нет, только формула
+  const MODEL_MIN_DSOC = 15; // доборы (ΔSoC<15%) — ненадёжны (см. пометку «~» у η), в обучение не идут
+  function minutesOf(hm){
+    const m = String(hm||'').match(/^(\d{1,2}):(\d{2})$/);
+    return m ? (Number(m[1])*60 + Number(m[2])) : null;
+  }
+  function orderKey(e){ return String(e.date||'') + ' ' + String(e.start||''); }
+  function learnModel(current, before){
+    const lim = orderKey(before);
+    const prior = state.entries
+      .filter(x=> x!==before && x.id!==before.id && Number(x.current)===Number(current) && orderKey(x) < lim)
+      .sort((a,b)=> orderKey(a) < orderKey(b) ? -1 : 1);
+    // kWh на 1% SoC (энергия со станции на процент батареи)
+    const perPct = [];
+    prior.forEach(x=>{
+      if(x.socBfr==null || x.socAft==null) return;
+      const d = Number(x.socAft) - Number(x.socBfr);
+      const k = Number(x.kwh);
+      if(!(d >= MODEL_MIN_DSOC) || !(k > 0)) return;
+      if((d/100*USABLE_KWH)/k >= 1) return;          // η ≥ 100% — ошибка данных
+      perPct.push(k/d);
+    });
+    // мощность, кВт = kWh ÷ (конец SuspendedEV − начало) — только записи с фактическим концом
+    const power = [];
+    prior.forEach(x=>{
+      const s0 = minutesOf(x.start), s1 = minutesOf(x.suspendAt);
+      const k = Number(x.kwh);
+      if(s0===null || s1===null || !(k > 0)) return;
+      const dur = ((s1 - s0) % 1440 + 1440) % 1440;  // через полночь
+      if(dur <= 0) return;
+      power.push(k / (dur/60));
+    });
+    const avg = a => a.reduce((s,v)=>s+v,0)/a.length;
+    const pp = perPct.slice(-MODEL_WINDOW), pw = power.slice(-MODEL_WINDOW);
+    if(pp.length < MODEL_MIN || pw.length < MODEL_MIN) return null;
+    return { kwhPerPct: avg(pp), kw: avg(pw), n: Math.min(pp.length, pw.length) };
+  }
+  // Прогноз конца «по деньгам»: 'ЧЧ:ММ' или null (нет данных / нет истории для этого тока)
+  function predictEndMoney(e){
+    if(!e || !e.start || e.socBfr==null || e.socAft==null || e.current==null) return null;
+    const dS = Number(e.socAft) - Number(e.socBfr);
+    if(!(dS > 0)) return null;
+    const mdl = learnModel(e.current, e);
+    if(!mdl) return null;
+    const s0 = minutesOf(e.start);
+    if(s0===null) return null;
+    let t = s0 + Math.round(dS * mdl.kwhPerPct / mdl.kw * 60);
+    t = ((t % 1440) + 1440) % 1440;
+    return String(Math.floor(t/60)).padStart(2,'0')+':'+String(t%60).padStart(2,'0');
+  }
+  // Строка двух прогнозов: «≈07:52 · ₪≈08:19» (₪ — по деньгам; если его нет — только формула)
+  function predPair(e){
+    const f = predictEnd(e), m = predictEndMoney(e);
+    const parts = [];
+    if(f) parts.push('≈'+f);
+    if(m) parts.push('₪≈'+m);
+    return parts.join('\u00A0·\u00A0');
   }
 
   let cfg = { binId: BUILT_IN_BIN_ID, key: '' };
@@ -1103,14 +1170,14 @@
       const durText = e.minutes ? Math.floor(e.minutes/60)+'ч '+(e.minutes%60)+'м' : null;
       let rangeText;
       if(e.start && e.suspendAt){
-        // v5.0: факт конца зарядки (SuspendedEV) + рядом прогноз формулы — видно, насколько она ошиблась
-        const pred = predictEnd(e);
-        rangeText = e.start+'–'+e.suspendAt + (pred ? ' <i>(≈'+pred+')</i>' : '');
+        // v5.0: факт конца зарядки (SuspendedEV) + рядом оба прогноза — видно, насколько каждый ошибся
+        const pp = predPair(e);
+        rangeText = e.start+'–'+e.suspendAt + (pp ? ' <i>('+pp+')</i>' : '');
       } else if(e.start && e.end){
         rangeText = e.start+'–'+e.end;                      // факт: начало и конец
       } else if(e.start){
-        const pred = predictEnd(e);                          // прогноз конца зарядки
-        rangeText = pred ? (e.start+'–<i>≈'+pred+'</i>') : (e.start+'–');
+        const pp = predPair(e);                              // прогнозы конца: формула · по деньгам
+        rangeText = pp ? (e.start+'–<i>'+pp+'</i>') : (e.start+'–');
       } else {
         rangeText = null;
       }
@@ -1291,8 +1358,8 @@
         parts.push('SoC '+(open.socBfr!=null?open.socBfr:'?')+'→'+(open.socAft!=null?open.socAft:'?')+'%');
       }
       if(open.current!=null) parts.push(open.current+'A');
-      const pred = predictEnd(open);
-      if(pred) parts.push('прогноз&nbsp;<i>≈'+pred+'</i>');
+      const pp = predPair(open);
+      if(pp) parts.push('прогноз&nbsp;<i>'+pp+'</i>');
       $('clog-fin-ctx').innerHTML = parts.join(' · ');
     } else if(mode==='edit'){
       $('clog-form-title').textContent = 'Редактирование записи';
