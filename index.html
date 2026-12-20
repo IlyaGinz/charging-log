@@ -225,6 +225,16 @@
     color:#fdfaf4;font-size:13px;font-weight:600;padding:7px 14px;cursor:pointer;flex:none;
   }
   .clog-undo-btn:active{filter:brightness(1.1);}
+  /* v5.0: карточка завершения открытой зарядки + ссылки переключения режима */
+  .clog-finish-ctx{
+    font-size:12px;color:var(--muted);margin:-4px 0 14px;line-height:1.5;
+  }
+  .clog-finish-ctx i{color:var(--copper);font-style:italic;}
+  .clog-mode-link{text-align:right;margin-top:10px;}
+  .clog-linkbtn{
+    background:none;border:none;padding:4px 0;cursor:pointer;
+    font-size:12.5px;color:var(--copper);text-decoration:underline;text-underline-offset:3px;
+  }
   .clog-empty{
     text-align:center;color:var(--muted-2);font-size:13px;padding:30px 10px;
   }
@@ -377,34 +387,44 @@
       </div>
     </div>
 
-    <div class="clog-panel">
-      <div class="clog-chart-tabs" id="clog-chart-tabs">
-        <div class="clog-chart-tab active" data-i="0">Расход</div>
-        <div class="clog-chart-tab" data-i="1">kWh/100</div>
-        <div class="clog-chart-tab" data-i="2">₪/100</div>
-        <div class="clog-chart-tab" data-i="3">Пробег</div>
-      </div>
-      <div class="clog-chart-dots" id="clog-chart-dots">
-        <div class="clog-chart-dot on"></div><div class="clog-chart-dot"></div><div class="clog-chart-dot"></div><div class="clog-chart-dot"></div>
-      </div>
-      <div class="clog-chart-yearline">
-        <div class="clog-chart-yearsum" id="clog-chart-yearsum">–</div>
-        <div class="clog-chart-yearnav">
-          <button class="clog-chart-arrow" id="clog-year-prev" title="Предыдущий год">‹</button>
-          <button class="clog-chart-today" id="clog-year-today">тек. год</button>
-          <button class="clog-chart-arrow" id="clog-year-next" title="Следующий год">›</button>
-        </div>
-      </div>
-      <div class="clog-chart-title" id="clog-chart-title">Расход энергии и стоимость · по месяцам</div>
-      <div class="clog-chart-swipe" id="clog-chart-swipe">
-        <div id="clog-chart"></div>
-      </div>
-      <div class="clog-chart-legend" id="clog-chart-legend"></div>
-      <div class="clog-chart-hint">← свайп по графику меняет тип · стрелки листают годы →</div>
-    </div>
-
-    <div class="clog-panel">
+    <!-- Карточка действия (v5.0): содержимое зависит от состояния.
+         Есть открытая зарядка (последняя запись с kWh = 0) → блок «Завершить №N».
+         Иначе → полная форма «Новая запись». Полная форма также служит для ✎-редактирования. -->
+    <div class="clog-panel" id="clog-form-panel">
       <div class="clog-panel-head" id="clog-form-title">Новая запись</div>
+
+      <!-- Блок завершения открытой зарядки: только то, что дописывается после -->
+      <div id="clog-finish" style="display:none;">
+        <div class="clog-finish-ctx clog-mono" id="clog-fin-ctx"></div>
+        <div class="clog-grid">
+          <div class="clog-field">
+            <label>Энергия, kWh</label>
+            <input type="number" inputmode="decimal" step="0.01" min="0" id="clog-fin-kwh">
+          </div>
+          <div class="clog-field">
+            <label>Конец (SuspendedEV)</label>
+            <div style="display:flex;gap:6px;align-items:center;">
+              <input type="number" inputmode="numeric" min="0" max="23" placeholder="ЧЧ" id="clog-fin-susp-h" style="flex:1;min-width:0;">
+              <span class="clog-mono" style="color:var(--muted-2);">:</span>
+              <input type="number" inputmode="numeric" min="0" max="59" placeholder="ММ" id="clog-fin-susp-m" style="flex:1;min-width:0;">
+            </div>
+          </div>
+          <div class="clog-field">
+            <label>% after</label>
+            <input type="number" inputmode="numeric" min="0" max="100" id="clog-fin-soc-aft">
+          </div>
+        </div>
+        <div class="clog-actions">
+          <span class="clog-note-line" id="clog-fin-msg"></span>
+          <div class="clog-actions-btns">
+            <button class="clog-btn clog-btn-primary" id="clog-fin-btn">Сохранить</button>
+          </div>
+        </div>
+        <div class="clog-mode-link"><button class="clog-linkbtn" id="clog-to-new">новая запись →</button></div>
+      </div>
+
+      <!-- Полная форма: новая запись / редактирование -->
+      <div id="clog-full">
       <div class="clog-grid">
         <div class="clog-field">
           <label>Дата</label>
@@ -435,6 +455,15 @@
           <label>Цена, ₪/kWh</label>
           <input type="number" inputmode="decimal" step="0.01" min="0" id="clog-in-price">
         </div>
+        <!-- Конец (SuspendedEV) — показывается только при редактировании (✎) -->
+        <div class="clog-field" id="clog-susp-field" style="display:none;">
+          <label>Конец (SuspendedEV)</label>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <input type="number" inputmode="numeric" min="0" max="23" placeholder="ЧЧ" id="clog-in-susp-h" style="flex:1;min-width:0;">
+            <span class="clog-mono" style="color:var(--muted-2);">:</span>
+            <input type="number" inputmode="numeric" min="0" max="59" placeholder="ММ" id="clog-in-susp-m" style="flex:1;min-width:0;">
+          </div>
+        </div>
         <div class="clog-field" style="grid-column:1 / -1;">
           <label>Заметка (обстоятельства и т.п.)</label>
           <input type="text" placeholder="напр. после солнца" id="clog-in-note">
@@ -447,6 +476,34 @@
           <button class="clog-btn clog-btn-primary" id="clog-add-btn">Добавить запись</button>
         </div>
       </div>
+      <div class="clog-mode-link" id="clog-to-finish-wrap" style="display:none;"><button class="clog-linkbtn" id="clog-to-finish"></button></div>
+      </div>
+    </div>
+
+    <div class="clog-panel">
+      <div class="clog-chart-tabs" id="clog-chart-tabs">
+        <div class="clog-chart-tab active" data-i="0">Расход</div>
+        <div class="clog-chart-tab" data-i="1">kWh/100</div>
+        <div class="clog-chart-tab" data-i="2">₪/100</div>
+        <div class="clog-chart-tab" data-i="3">Пробег</div>
+      </div>
+      <div class="clog-chart-dots" id="clog-chart-dots">
+        <div class="clog-chart-dot on"></div><div class="clog-chart-dot"></div><div class="clog-chart-dot"></div><div class="clog-chart-dot"></div>
+      </div>
+      <div class="clog-chart-yearline">
+        <div class="clog-chart-yearsum" id="clog-chart-yearsum">–</div>
+        <div class="clog-chart-yearnav">
+          <button class="clog-chart-arrow" id="clog-year-prev" title="Предыдущий год">‹</button>
+          <button class="clog-chart-today" id="clog-year-today">тек. год</button>
+          <button class="clog-chart-arrow" id="clog-year-next" title="Следующий год">›</button>
+        </div>
+      </div>
+      <div class="clog-chart-title" id="clog-chart-title">Расход энергии и стоимость · по месяцам</div>
+      <div class="clog-chart-swipe" id="clog-chart-swipe">
+        <div id="clog-chart"></div>
+      </div>
+      <div class="clog-chart-legend" id="clog-chart-legend"></div>
+      <div class="clog-chart-hint">← свайп по графику меняет тип · стрелки листают годы →</div>
     </div>
 
     <div class="clog-panel" id="clog-journal-panel">
@@ -483,7 +540,7 @@
   // ---------------------------------------------------------------------------
   // App version — bump this on every code change so it's visible in the header
   // (top-right, above the date). Lets you confirm which build is live on GitHub Pages.
-  const APP_VERSION = 'v4.9';
+  const APP_VERSION = 'v5.0-rc1';
 
   const CFG_KEY = 'charging-log-cfg-v1';
   const CACHE_KEY = 'charging-log-cache-v1'; // offline fallback copy
@@ -541,6 +598,11 @@
   let state = { defaultPrice: 0.65, defaultSocAft: 80, defaultCurrent: 10, entries: [] };
   let pendingDeleteId = null;
   let editingId = null;
+  // v5.0: «новая запись» поверх открытой зарядки (ссылка в карточке завершения). Только на сессию.
+  let forceNew = false;
+  // id открытой записи, для которой уже заполнены поля карточки завершения —
+  // чтобы render() не затирал введённое при каждой перерисовке.
+  let finishFilledFor = null;
   let saving = false;
 
   const $ = (id) => document.getElementById(id);
@@ -1008,6 +1070,7 @@
   }
 
   function render(skipAnim){
+    refreshFormMode();
     const s = computeStats();
     renderMonthlyChart();
     const totalEl = $('clog-total-kwh');
@@ -1039,7 +1102,11 @@
       row.className = 'clog-row' + (String(e.id)===String(editingId) ? ' clog-row-editing' : '');
       const durText = e.minutes ? Math.floor(e.minutes/60)+'ч '+(e.minutes%60)+'м' : null;
       let rangeText;
-      if(e.start && e.end){
+      if(e.start && e.suspendAt){
+        // v5.0: факт конца зарядки (SuspendedEV) + рядом прогноз формулы — видно, насколько она ошиблась
+        const pred = predictEnd(e);
+        rangeText = e.start+'–'+e.suspendAt + (pred ? ' <i>(≈'+pred+')</i>' : '');
+      } else if(e.start && e.end){
         rangeText = e.start+'–'+e.end;                      // факт: начало и конец
       } else if(e.start){
         const pred = predictEnd(e);                          // прогноз конца зарядки
@@ -1170,6 +1237,105 @@
     if(bar) bar.style.display = 'none';
   }
 
+  // ---- v5.0: открытая зарядка и режим карточки действия ----
+  // Сортировка как в журнале: самая новая запись — первая.
+  function newestFirst(){
+    return [...state.entries].sort((a,b)=> (b.date+b.id) > (a.date+a.id) ? 1 : -1);
+  }
+  // Открытая зарядка = САМАЯ НОВАЯ запись с энергией 0 (при старте форма ставит 0 kWh).
+  // Более старые записи с 0 открытыми не считаются — только последняя.
+  function getOpenEntry(){
+    const s = newestFirst();
+    if(!s.length) return null;
+    return (Number(s[0].kwh)||0) === 0 ? s[0] : null;
+  }
+  function formMode(){
+    if(editingId!==null) return 'edit';
+    if(getOpenEntry() && !forceNew) return 'finish';
+    return 'new';
+  }
+  function fmtDayMonth(iso){
+    const m = String(iso||'').match(/^\d{4}-(\d{2})-(\d{2})$/);
+    return m ? (m[2]+'.'+m[1]) : (iso||'');
+  }
+  function fillFinish(e){
+    $('clog-fin-kwh').value = '';
+    $('clog-fin-susp-h').value = '';
+    $('clog-fin-susp-m').value = '';
+    $('clog-fin-soc-aft').value = (e.socAft!==null && e.socAft!==undefined) ? e.socAft : '';
+    $('clog-fin-msg').textContent = '';
+    finishFilledFor = e.id;
+  }
+  // Показывает нужный блок карточки. Вызывается из render(), поэтому поля завершения
+  // заполняются только при смене открытой записи (finishFilledFor), а не на каждой перерисовке.
+  function refreshFormMode(){
+    const mode = formMode();
+    const open = getOpenEntry();
+    const num = state.entries.length; // номер самой новой записи в журнале
+    $('clog-finish').style.display = mode==='finish' ? '' : 'none';
+    $('clog-full').style.display   = mode==='finish' ? 'none' : '';
+    $('clog-susp-field').style.display = mode==='edit' ? '' : 'none';
+    const toFin = $('clog-to-finish-wrap');
+    if(mode==='new' && open){
+      toFin.style.display = '';
+      $('clog-to-finish').textContent = '← завершить №'+num;
+    } else {
+      toFin.style.display = 'none';
+    }
+    if(mode==='finish'){
+      $('clog-form-title').textContent = 'Завершить зарядку №'+num;
+      if(finishFilledFor !== open.id) fillFinish(open);
+      const parts = [fmtDayMonth(open.date)];
+      if(open.start) parts.push('старт '+open.start);
+      if(open.socBfr!=null || open.socAft!=null){
+        parts.push('SoC '+(open.socBfr!=null?open.socBfr:'?')+'→'+(open.socAft!=null?open.socAft:'?')+'%');
+      }
+      if(open.current!=null) parts.push(open.current+'A');
+      const pred = predictEnd(open);
+      if(pred) parts.push('прогноз&nbsp;<i>≈'+pred+'</i>');
+      $('clog-fin-ctx').innerHTML = parts.join(' · ');
+    } else if(mode==='edit'){
+      $('clog-form-title').textContent = 'Редактирование записи';
+    } else {
+      $('clog-form-title').textContent = 'Новая запись';
+    }
+  }
+  // Видимая строка сообщений карточки (импорт/экспорт пишут туда, где их видно)
+  function formMsgEl(){
+    return formMode()==='finish' ? $('clog-fin-msg') : $('clog-form-msg');
+  }
+  function flashMsg(el, text){
+    el.style.color = 'var(--led)';
+    el.textContent = text;
+    setTimeout(()=>{ if(el.textContent===text) el.textContent=''; }, 2500);
+  }
+  // Сохранение из карточки завершения: дописываются ТОЛЬКО kWh, конец и % after.
+  function saveFinish(){
+    const open = getOpenEntry();
+    const msg = $('clog-fin-msg');
+    msg.style.color = 'var(--red)';
+    if(!open){ render(true); return; }
+    const kwhRaw = $('clog-fin-kwh').value;
+    const kwh = parseFloat(kwhRaw);
+    if(kwhRaw==='' || isNaN(kwh) || kwh<=0){ msg.textContent = 'Укажи энергию, kWh'; return; }
+    const sh = $('clog-fin-susp-h').value, sm = $('clog-fin-susp-m').value;
+    if(sh==='' && sm!==''){ msg.textContent = 'Конец: укажи часы'; return; }
+    const suspendAt = hmToStr(sh, sm) || null;
+    const saRaw = $('clog-fin-soc-aft').value;
+    const socAft = (saRaw==='' || isNaN(parseInt(saRaw,10))) ? null : parseInt(saRaw,10);
+    if(socAft!==null && (socAft<0 || socAft>100)){ msg.textContent = '% after — от 0 до 100'; return; }
+    const num = state.entries.length;
+    const idx = state.entries.findIndex(e=>e.id===open.id);
+    if(idx===-1){ render(true); return; }
+    state.entries[idx] = { ...open, kwh, cost: kwh*Number(open.price), suspendAt, socAft };
+    // defaultSocAft НЕ меняем: фактический конечный SoC (напр. 79 при обрезке окном) — не новая цель.
+    finishFilledFor = null;
+    cloudSave();
+    resetForm();
+    render();
+    flashMsg($('clog-form-msg'), '✓ Зарядка №'+num+' завершена');
+  }
+
   function startEdit(id){
     const e = state.entries.find(x=>String(x.id)===String(id));
     if(!e) return;
@@ -1184,12 +1350,13 @@
     $('clog-in-soc-aft').value = (e.socAft!==null && e.socAft!==undefined) ? e.socAft : '';
     $('clog-in-current').value = (e.current!==null && e.current!==undefined) ? e.current : '';
     $('clog-in-note').value = e.note || '';
+    strToHM(e.suspendAt, $('clog-in-susp-h'), $('clog-in-susp-m'));
     $('clog-form-title').textContent = 'Редактирование записи';
     $('clog-add-btn').textContent = 'Сохранить изменения';
     $('clog-cancel-btn').style.display = 'inline-block';
     $('clog-form-msg').textContent = '';
     render(true);
-    document.querySelector('.clog-panel').scrollIntoView({behavior:'smooth', block:'start'});
+    $('clog-form-panel').scrollIntoView({behavior:'smooth', block:'start'});
   }
   function resetForm(){
     $('clog-in-date').value = todayISO();
@@ -1204,6 +1371,8 @@
     $('clog-in-soc-aft').value = state.defaultSocAft;
     $('clog-in-current').value = state.defaultCurrent;
     $('clog-in-note').value = '';
+    $('clog-in-susp-h').value = '';
+    $('clog-in-susp-m').value = '';
     $('clog-form-title').textContent = 'Новая запись';
     $('clog-add-btn').textContent = 'Добавить запись';
     $('clog-cancel-btn').style.display = 'none';
@@ -1227,6 +1396,10 @@
     const currentRaw = $('clog-in-current').value;
     const current = (currentRaw==='' || isNaN(parseInt(currentRaw,10))) ? null : parseInt(currentRaw,10);
     const note = $('clog-in-note').value.trim();
+    // Конец (SuspendedEV) вводится в полной форме только при редактировании (поле видно только там)
+    const suspH = $('clog-in-susp-h').value, suspM = $('clog-in-susp-m').value;
+    if(editingId!==null && suspH==='' && suspM!==''){ msg.textContent = 'Конец: укажи часы'; return; }
+    const suspendAt = (editingId!==null) ? (hmToStr(suspH, suspM) || null) : null;
     if(!start){ msg.textContent = 'Укажи время начала'; return; }
     if(current===null || current<=0){ msg.textContent = 'Укажи ток заряда, А'; return; }
     if(kwh < 0){ msg.textContent = 'Энергия не может быть отрицательной'; return; }
@@ -1243,34 +1416,40 @@
     if(editingId !== null){
       const idx = state.entries.findIndex(e=>e.id===editingId);
       if(idx !== -1){
-        state.entries[idx] = { ...state.entries[idx], date, kwh, price, cost, minutes, start, end, odo, socBfr, socAft, current, note };
+        state.entries[idx] = { ...state.entries[idx], date, kwh, price, cost, minutes, start, end, odo, socBfr, socAft, current, note, suspendAt };
       }
       editingId = null;
       doneMsg = 'Изменения сохранены';
     } else {
-      state.entries.push({ id: Date.now(), date, kwh, price, cost, minutes, start, end, odo, socBfr, socAft, current, note });
+      state.entries.push({ id: Date.now(), date, kwh, price, cost, minutes, start, end, odo, socBfr, socAft, current, note, suspendAt: null });
     }
     state.defaultPrice = price;
     if(socAft!==null) state.defaultSocAft = socAft; // запоминаем последний конечный SoC
     if(current!==null) state.defaultCurrent = current; // запоминаем последний ток
+    forceNew = false;
     cloudSave();
     resetForm();
-    msg.style.color = 'var(--led)';
-    msg.textContent = wasNew ? '✓ Запись добавлена' : doneMsg;
-    setTimeout(()=>{ if(msg.textContent===(wasNew?'✓ Запись добавлена':doneMsg)) msg.textContent=''; }, 2000);
     ledPulse();
     render();
-    if(wasNew){
-      // прокрутка к верху журнала, чтобы сразу увидеть новую запись.
-      // Кнопка «Добавить» при этом уходит выше экрана — блокировать её не нужно.
+    if(wasNew && kwh===0){
+      // v5.0: новая зарядка (kWh ещё 0) сразу становится открытой — карточка превращается
+      // в «Завершить №N». Это и есть подтверждение; кнопка «Добавить» исчезает, двойного тапа нет.
+      // Поэтому к журналу НЕ прокручиваем: карточка наверху, её и надо видеть.
+      flashMsg($('clog-fin-msg'), '✓ Запись добавлена');
+    } else if(wasNew){
+      // Запись сразу с энергией (не открытая) — как раньше: подтверждение + прокрутка к журналу,
+      // чтобы видеть результат и не нажать «Добавить» второй раз.
+      flashMsg($('clog-form-msg'), '✓ Запись добавлена');
       const panel = $('clog-journal-panel');
       if(panel) panel.scrollIntoView({behavior:'smooth', block:'start'});
+    } else {
+      flashMsg($('clog-form-msg'), doneMsg);
     }
   }
 
   // ---- CSV ----
   function exportCsv(){
-    const rows = [['ID','Дата','Начало','Окончание','кВтч','Цена за кВтч','Стоимость','Минуты','Ср. мощность кВт','Пробег км','SoC bfr','SoC aft','Ток А','Заметка']];
+    const rows = [['ID','Дата','Начало','Окончание','кВтч','Цена за кВтч','Стоимость','Минуты','Ср. мощность кВт','Пробег км','SoC bfr','SoC aft','Ток А','Конец (SuspendedEV)','Заметка']];
     [...state.entries].sort((a,b)=>a.date.localeCompare(b.date)).forEach(e=>{
       rows.push([
         e.id, e.date, e.start||'', e.end||'', e.kwh, e.price, Number(e.cost).toFixed(2),
@@ -1279,6 +1458,7 @@
         (e.socBfr!==null && e.socBfr!==undefined) ? e.socBfr : '',
         (e.socAft!==null && e.socAft!==undefined) ? e.socAft : '',
         (e.current!==null && e.current!==undefined) ? e.current : '',
+        e.suspendAt||'',
         e.note||''
       ]);
     });
@@ -1294,8 +1474,9 @@
       document.body.appendChild(a); a.click(); document.body.removeChild(a);
       URL.revokeObjectURL(url);
     }catch(e){
-      $('clog-form-msg').style.color = 'var(--red)';
-      $('clog-form-msg').textContent = 'Экспорт не удался в этой среде';
+      const m = formMsgEl();
+      m.style.color = 'var(--red)';
+      m.textContent = 'Экспорт не удался в этой среде';
     }
   }
   function parseCsvLine(line, delim){
@@ -1326,8 +1507,13 @@
     });
     return best;
   }
+  // «Конец (SuspendedEV)» из CSV: принимает Ч:ММ / ЧЧ:ММ, иначе null
+  function normHM(v){
+    const m = String(v||'').trim().match(/^(\d{1,2}):(\d{2})$/);
+    return m ? hmToStr(m[1], m[2]) : null;
+  }
   function importCsv(file){
-    const msg = $('clog-form-msg');
+    const msg = formMsgEl();
     const reader = new FileReader();
     reader.onload = function(ev){
       try{
@@ -1340,7 +1526,8 @@
         const iId = idx('ID'), iDate = idx('Дата'), iStart = idx('Начало'), iEnd = idx('Окончание'),
               iKwh = idx('кВтч'), iPrice = idx('Цена за кВтч'),
               iMinutes = idx('Минуты'), iOdo = idx('Пробег км'),
-              iSocBfr = idx('SoC bfr'), iSocAft = idx('SoC aft'), iCurrent = idx('Ток А'), iNote = idx('Заметка');
+              iSocBfr = idx('SoC bfr'), iSocAft = idx('SoC aft'), iCurrent = idx('Ток А'), iNote = idx('Заметка'),
+              iSusp = idx('Конец (SuspendedEV)');
         // Matching is HYBRID:
         //   1. If the row has an ID and it matches an existing entry → update that
         //      entry in place (bullet-proof: works even if you changed date/kWh/etc).
@@ -1371,6 +1558,7 @@
           const socAft = (iSocAft>-1 && cols[iSocAft] && !isNaN(parseInt(cols[iSocAft],10))) ? parseInt(cols[iSocAft],10) : null;
           const current = (iCurrent>-1 && cols[iCurrent] && !isNaN(parseInt(cols[iCurrent],10))) ? parseInt(cols[iCurrent],10) : null;
           const note = iNote>-1 ? (cols[iNote]||'') : '';
+          const suspendAt = iSusp>-1 ? normHM(cols[iSusp]) : null;
           if(!date || isNaN(kwh) || isNaN(price)) continue;
 
           // decide which existing entry (if any) this row refers to
@@ -1381,6 +1569,9 @@
           if(j !== -1){
             const prev = state.entries[j];
             const merged = { ...prev, date, kwh, price, cost: kwh*price, minutes: minutes||null, start, end, odo, socBfr, socAft, current, note };
+            // Старый CSV без колонки «Конец (SuspendedEV)» не стирает уже введённый конец
+            // (null при отсутствии поля не пишем — иначе первый импорт «обновил» бы все строки)
+            if(iSusp>-1 && (suspendAt!==null || (prev.suspendAt!==null && prev.suspendAt!==undefined))) merged.suspendAt = suspendAt;
             if(JSON.stringify(merged) !== JSON.stringify(prev)){
               state.entries[j] = merged;
               updated++;
@@ -1390,7 +1581,7 @@
             let newId = (rawId && /^\d+$/.test(rawId) && !indexById.has(rawId))
               ? parseInt(rawId,10)
               : Date.now()+i+Math.floor(Math.random()*1000);
-            const entry = { id: newId, date, kwh, price, cost: kwh*price, minutes: minutes||null, start, end, odo, socBfr, socAft, current, note };
+            const entry = { id: newId, date, kwh, price, cost: kwh*price, minutes: minutes||null, start, end, odo, socBfr, socAft, current, note, suspendAt };
             state.entries.push(entry);
             const at = state.entries.length-1;
             indexById.set(String(newId), at);
@@ -1460,6 +1651,10 @@
 
   $('clog-add-btn').addEventListener('click', saveEntry);
   $('clog-cancel-btn').addEventListener('click', cancelEdit);
+  $('clog-fin-btn').addEventListener('click', saveFinish);
+  $('clog-to-new').addEventListener('click', ()=>{ forceNew = true; resetForm(); render(true); });
+  // назад к завершению: уже введённое в карточке сохраняется (finishFilledFor не сбрасываем)
+  $('clog-to-finish').addEventListener('click', ()=>{ forceNew = false; render(true); });
   $('clog-export-btn').addEventListener('click', exportCsv);
   $('clog-import-btn').addEventListener('click', ()=> $('clog-import-file').click());
   $('clog-import-file').addEventListener('change', (e)=>{
